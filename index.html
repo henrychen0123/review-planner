@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>考前複習進度分配器</title>
+<meta name="claude:search" content="給大學生使用的考前複習規劃工具。目前可新增、刪除科目，輸入考試日期、複習總頁數與難度，並在清單中查看。資料存在瀏覽器本機。類似待辦清單或讀書計畫表。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+  /* ===== 色彩與字型變數（淺色 / 深色）===== */
+  :root {
+    --bg: #eef2f6; --surface: #ffffff; --ink: #1f2a44; --muted: #5b6784;
+    --line: #cfd8e3; --accent: #2f5bea; --accent-ink: #ffffff;
+    --hl: #ffd84d; --danger: #b3261e; --danger-bg: #fdecea;
+    --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141a29; --surface: #1d2538; --ink: #e8edf7; --muted: #9aa6c2;
+      --line: #33405c; --accent: #7d9bff; --accent-ink: #101626;
+      --hl: #e0b92b; --danger: #ff8a80; --danger-bg: #3a1e21;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141a29; --surface: #1d2538; --ink: #e8edf7; --muted: #9aa6c2;
+    --line: #33405c; --accent: #7d9bff; --accent-ink: #101626;
+    --hl: #e0b92b; --danger: #ff8a80; --danger-bg: #3a1e21;
+  }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--font); line-height: 1.6;
+    /* 淡淡的方格紙背景，呼應「讀書計畫」情境 */
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 28px 28px; background-position: -1px -1px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+
+  /* ===== 標題區 ===== */
+  header { padding: 20px 0 18px; }
+  h1 { margin: 0; font-size: clamp(30px, 6vw, 48px); font-weight: 900; letter-spacing: .02em; line-height: 1.2; }
+  h1 span { background: linear-gradient(transparent 58%, var(--hl) 58%); padding: 0 .1em; }
+  header p { margin: 8px 0 0; color: var(--muted); max-width: 40em; }
+
+  /* ===== 版面：左表單、右清單 ===== */
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1.5px solid var(--ink); border-radius: 6px; padding: 20px; }
+  h2 { margin: 0 0 14px; font-size: 20px; font-weight: 700; }
+
+  /* ===== 表單 ===== */
+  label { display: block; font-weight: 500; margin: 12px 0 4px; }
+  input, select {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1.5px solid var(--line); border-radius: 4px; padding: 9px 10px;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 3px solid var(--accent); outline-offset: 2px;
+  }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 4px; padding: 10px 16px; font-weight: 700;
+  }
+  .btn-add { width: 100%; margin-top: 18px; background: var(--accent); color: var(--accent-ink); border: 1.5px solid var(--accent); }
+  .btn-add:hover { filter: brightness(1.08); }
+  .btn-del { background: transparent; color: var(--danger); border: 1.5px solid var(--danger); padding: 5px 12px; font-size: 14px; }
+  .btn-del:hover { background: var(--danger-bg); }
+
+  /* 錯誤與成功提示 */
+  .msg { margin-top: 14px; padding: 10px 12px; border-radius: 4px; font-size: 14px; display: none; }
+  .msg.error { display: block; background: var(--danger-bg); color: var(--danger); border: 1.5px solid var(--danger); }
+  .msg.ok { display: block; border: 1.5px solid var(--accent); color: var(--ink); }
+
+  /* ===== 科目清單 ===== */
+  ul { list-style: none; margin: 0; padding: 0; }
+  .item { border: 1.5px solid var(--line); border-radius: 4px; padding: 14px; margin-bottom: 12px; background: var(--bg); }
+  .item-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .name { font-size: 18px; font-weight: 700; word-break: break-word; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+  .facts b { color: var(--ink); font-weight: 700; }
+  .dots { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--ink); }
+  .dot.on { background: var(--hl); }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 3px; font-size: 13px; font-weight: 700; background: var(--hl); color: #1f2a44; }
+  .tag.done { background: var(--danger-bg); color: var(--danger); }
+  .empty { color: var(--muted); padding: 24px 4px; text-align: center; }
+
+  /* ===== 今日分配 ===== */
+  .alloc { margin-top: 20px; }
+  .base-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; }
+  .base-row label { margin: 0; }
+  .base-row input { width: 90px; }
+  .alloc-sum { font-weight: 700; margin: 0 0 12px; padding: 10px 12px; border-left: 6px solid var(--hl); background: var(--bg); }
+  .a-row { border: 1.5px solid var(--line); border-radius: 4px; padding: 12px 14px; margin-bottom: 10px; background: var(--bg); }
+  .a-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+  .rank { font-weight: 900; font-size: 22px; min-width: 1.4em; }
+  .a-name { font-weight: 700; font-size: 18px; flex: 1 1 8em; word-break: break-word; }
+  .a-big { font-size: 18px; font-weight: 700; }
+  .a-meta { margin-top: 6px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  .bar { height: 10px; border: 1.5px solid var(--ink); border-radius: 5px; margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+
+  /* ===== 進度記錄 ===== */
+  .rec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; }
+  .rec label { margin: 0; }
+  .rec input { width: 90px; }
+  .btn-rec { background: var(--accent); color: var(--accent-ink); border: 1.5px solid var(--accent); padding: 6px 14px; }
+  .btn-rec:hover { filter: brightness(1.08); }
+
+  /* ===== 使用說明 ===== */
+  details { margin-top: 20px; }
+  summary { cursor: pointer; font-weight: 700; }
+  details ol { margin: 10px 0 0; padding-left: 22px; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== 標題區 ===== -->
+  <header>
+    <h1><span>考前複習</span>進度分配器</h1>
+    <p>登記要考的科目，系統會依考試日期、剩餘頁數和難度，算出今天每科該讀幾頁、大約花多久。</p>
+  </header>
+
+  <div class="grid">
+    <!-- ===== 輸入表單 ===== -->
+    <section class="panel" aria-labelledby="form-title">
+      <h2 id="form-title">新增科目</h2>
+      <form id="subject-form" novalidate onsubmit="return false">
+        <label for="name">科目名稱</label>
+        <input id="name" type="text" maxlength="30" placeholder="例如：微積分">
+
+        <label for="examDate">考試日期</label>
+        <input id="examDate" type="date">
+
+        <label for="totalPages">需複習總頁數</label>
+        <input id="totalPages" type="number" inputmode="numeric" min="1" step="1" placeholder="例如：120">
+
+        <label for="difficulty">難度</label>
+        <select id="difficulty">
+          <option value="">請選擇</option>
+          <option value="1">1（很簡單）</option>
+          <option value="2">2（偏簡單）</option>
+          <option value="3">3（普通）</option>
+          <option value="4">4（偏難）</option>
+          <option value="5">5（很難）</option>
+        </select>
+
+        <button type="button" class="btn-add" id="btn-add">新增科目</button>
+        <div id="message" class="msg" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <!-- ===== 結果顯示區：科目清單 ===== -->
+    <section class="panel" aria-labelledby="list-title">
+      <h2 id="list-title">我的科目（<span id="count">0</span>）</h2>
+      <ul id="subject-list"></ul>
+      <p id="empty" class="empty">還沒有科目。從左邊填寫第一科開始。</p>
+    </section>
+  </div>
+
+  <!-- ===== 今日分配 ===== -->
+  <section class="panel alloc" aria-labelledby="alloc-title">
+    <h2 id="alloc-title">今日分配與進度記錄</h2>
+    <div class="base-row">
+      <label for="baseMin">每頁基準分鐘</label>
+      <input id="baseMin" type="number" inputmode="decimal" min="0.1" step="0.1" value="3">
+      <span class="hint">預設 3 分鐘，可依自己的閱讀速度調整，最多到小數點後一位。</span>
+    </div>
+    <!-- 模擬今天日期：空白時使用真實今天 -->
+    <div class="base-row">
+      <label for="simDate">模擬今天日期</label>
+      <input id="simDate" type="date" style="width:auto">
+      <span class="hint">空白＝使用真實今天；填寫後，所有剩餘天數與分配都以該日期為「今天」。</span>
+    </div>
+    <div id="alloc-error" class="msg" role="alert"></div>
+    <p class="hint">讀完後，在該科目下方輸入「今天累計讀了幾頁」再按「記錄」。同一天重複輸入會覆蓋今天的紀錄。</p>
+    <div id="rec-msg" class="msg" role="status" aria-live="polite"></div>
+    <div id="alloc-summary"></div>
+    <div id="alloc-list"></div>
+    <p id="alloc-empty" class="empty">新增科目後，今天的讀書分配會顯示在這裡。</p>
+  </section>
+
+  <!-- ===== 使用說明 ===== -->
+  <details open>
+    <summary>使用說明</summary>
+    <ol>
+      <li>填入科目名稱、考試日期、需複習的總頁數，並選擇難度（1–5）。</li>
+      <li>按「新增科目」，科目就會出現在右邊的清單。</li>
+      <li>要移除科目，按該科目的「刪除」。</li>
+      <li>「今日分配」會自動列出今天每科要讀的頁數和預估時間，優先分數越高越先讀。</li>
+      <li>讀完後在科目下方輸入今天實際讀的頁數並按「記錄」，完成百分比會更新。沒讀完的頁數，明天起會自動分攤到每天的目標。</li>
+      <li>預估時間 = 今日頁數 × 難度 × 每頁基準分鐘，基準分鐘可自行調整。</li>
+      <li>資料只存在這個瀏覽器，換瀏覽器或清除網站資料後會消失。</li>
+    </ol>
+  </details>
+</div>
+
+<script>
+/* ===================== 資料層 ===================== */
+// 本機儲存的鍵名
+const STORAGE_KEY = "review-planner:subjects";
+
+// 科目陣列。每筆資料格式：
+// { id, name, examDate("YYYY-MM-DD"), totalPages, difficulty, donePages }
+// donePages 先保留為 0，之後「進度記錄」功能會用到。
+let subjects = [];
+
+// 從瀏覽器本機讀取資料；失敗或空白時回傳空陣列
+function loadSubjects() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const data = raw ? JSON.parse(raw) : [];
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 把目前的科目寫入本機儲存（儲存失敗也不讓程式中斷）
+function saveSubjects() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(subjects));
+  } catch (e) {
+    showMessage("無法儲存到瀏覽器，重新整理後資料可能會消失。", "error");
+  }
+}
+
+/* ===================== 工具函式 ===================== */
+const $ = (id) => document.getElementById(id);
+
+// 取得今天的日期（只取年月日，時間歸零）
+function today() {
+  // 若「模擬今天日期」有填寫，就以該日期當作今天；空白則用真實今天
+  const sim = document.getElementById("simDate");
+  if (sim && sim.value) return parseDate(sim.value);
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+// 把 "YYYY-MM-DD" 轉成本地時間的 Date，避免時區造成差一天
+function parseDate(str) {
+  const [y, m, d] = str.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+// 剩餘天數 D = 考試日期 - 今天（考試當天不算複習日，所以直接相減）
+function daysLeft(examDate) {
+  return Math.round((parseDate(examDate) - today()) / 86400000);
+}
+
+// 避免使用者輸入的文字被當成 HTML 執行
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// 顯示提示訊息，type 為 "error" 或 "ok"
+function showMessage(text, type) {
+  const box = $("message");
+  box.textContent = text;
+  box.className = "msg " + type;
+}
+
+/* ===================== 輸入驗證 ===================== */
+// 回傳 { error } 或 { data }
+// 規則：欄位空白、負數、非數字一律顯示錯誤提示，不新增
+function validateForm() {
+  const name = $("name").value.trim();
+  const examDate = $("examDate").value;
+  const pagesRaw = $("totalPages").value.trim();
+  const difficultyRaw = $("difficulty").value;
+
+  if (!name) return { error: "請輸入科目名稱。" };
+  if (!examDate) return { error: "請選擇考試日期。" };
+  if (isNaN(parseDate(examDate).getTime())) return { error: "考試日期格式不正確。" };
+
+  if (!pagesRaw) return { error: "請輸入需複習的總頁數。" };
+  const pages = Number(pagesRaw);
+  if (!Number.isFinite(pages)) return { error: "總頁數必須是數字。" };
+  if (pages <= 0) return { error: "總頁數必須大於 0。" };
+  if (!Number.isInteger(pages)) return { error: "總頁數必須是整數。" };
+
+  if (!difficultyRaw) return { error: "請選擇難度（1–5）。" };
+  const difficulty = Number(difficultyRaw);
+  if (!(difficulty >= 1 && difficulty <= 5)) return { error: "難度必須介於 1 到 5。" };
+
+  // 同名科目會讓清單難以分辨，所以擋下
+  if (subjects.some((s) => s.name === name)) return { error: "「" + name + "」已經在清單裡了。" };
+
+  return { data: { name, examDate, totalPages: pages, difficulty } };
+}
+
+/* ===================== 新增與刪除 ===================== */
+function addSubject() {
+  const result = validateForm();
+  if (result.error) {
+    showMessage(result.error, "error");
+    return;
+  }
+  subjects.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    ...result.data,
+    donePages: 0,
+    todayStart: 0,        // 今天開始時已完成的頁數（用來固定「今日目標」）
+    logDate: todayStr()   // 上次整理進度的日期
+  });
+  saveSubjects();
+  render();
+  showMessage("已新增「" + result.data.name + "」。", "ok");
+  // 清空表單，方便連續輸入下一科
+  $("name").value = "";
+  $("totalPages").value = "";
+  $("difficulty").value = "";
+  $("name").focus();
+}
+
+function deleteSubject(id) {
+  const target = subjects.find((s) => s.id === id);
+  if (!target) return;
+  // 頁面內的二次確認（已發布的頁面不能用 confirm 對話框）
+  const btn = document.querySelector('[data-del="' + id + '"]');
+  if (btn.dataset.armed !== "1") {
+    btn.dataset.armed = "1";
+    btn.textContent = "確定刪除？";
+    // 3 秒內沒再按一次就恢復原狀
+    setTimeout(() => {
+      if (btn.isConnected) { btn.dataset.armed = "0"; btn.textContent = "刪除"; }
+    }, 3000);
+    return;
+  }
+  subjects = subjects.filter((s) => s.id !== id);
+  saveSubjects();
+  render();
+  showRec("", ""); // 科目已刪除，清掉上方「進度記錄」的舊提示
+  showMessage("已刪除「" + target.name + "」。", "ok");
+}
+
+/* ===================== 畫面更新 ===================== */
+function render() {
+  const list = $("subject-list");
+  $("count").textContent = subjects.length;
+  renderAllocation(); // 科目有變動時，同步更新今日分配
+  $("empty").style.display = subjects.length ? "none" : "block";
+
+  // 依考試日期由近到遠排序（不改動原陣列）
+  const sorted = [...subjects].sort((a, b) => a.examDate.localeCompare(b.examDate));
+
+  list.innerHTML = sorted.map((s) => {
+    const d = daysLeft(s.examDate);
+    // 剩餘天數 <= 0 時顯示「已到考試日」
+    const status = d <= 0 ? '<span class="tag done">已到考試日</span>' : "距考試 <b>" + d + "</b> 天";
+    // 難度以 5 顆圓點表示
+    const dots = [1, 2, 3, 4, 5].map((n) => '<span class="dot' + (n <= s.difficulty ? " on" : "") + '"></span>').join("");
+    return (
+      '<li class="item">' +
+        '<div class="item-top">' +
+          '<span class="name">' + escapeHtml(s.name) + "</span>" +
+          '<button type="button" class="btn-del" data-del="' + s.id + '" aria-label="刪除 ' + escapeHtml(s.name) + '">刪除</button>' +
+        "</div>" +
+        '<div class="facts">' +
+          "<span>考試 <b>" + s.examDate + "</b></span>" +
+          "<span>" + status + "</span>" +
+          "<span>總頁數 <b>" + s.totalPages + "</b></span>" +
+          '<span>難度 <span class="dots" title="難度 ' + s.difficulty + '">' + dots + "</span> <b>" + s.difficulty + "</b></span>" +
+        "</div>" +
+      "</li>"
+    );
+  }).join("");
+}
+
+/* ===================== 今日分配 ===================== */
+// 每頁基準分鐘的儲存鍵名與預設值
+const BASE_KEY = "review-planner:baseMinutes";
+const DEFAULT_BASE = 3;
+
+// 讀取已儲存的基準分鐘；沒有或不合法就用預設值 3
+function loadBase() {
+  try {
+    const v = Number(localStorage.getItem(BASE_KEY));
+    return v > 0 ? v : DEFAULT_BASE;
+  } catch (e) { return DEFAULT_BASE; }
+}
+
+// 計算單一科目的今日分配
+// D = 剩餘天數；P = 剩餘頁數
+// 今日目標 = ceil(P ÷ D)；預估分鐘 = 目標 × 難度 × 基準；優先分數 = P × 難度 ÷ D
+function calcAllocation(s, base) {
+  const D = daysLeft(s.examDate);
+  const P = Math.max(s.totalPages - s.donePages, 0);                 // 目前剩餘頁數
+  const P0 = Math.max(s.totalPages - s.todayStart, 0);               // 今天一開始的剩餘頁數（今日目標以它計算，讀的過程中不會一直變）
+  const todayRead = s.donePages - s.todayStart;                      // 今天已讀頁數
+  // 完成百分比：無條件捨去，只有真的讀完才會顯示 100%
+  const percent = Math.min(100, Math.floor((s.donePages / s.totalPages) * 100));
+  if (D <= 0) return { state: "exam", D, P, percent };            // 已到考試日，不再分配
+  if (P <= 0) return { state: "done", D, P, percent: 100, target: 0, minutes: 0, priority: 0, todayRead }; // 已完成
+  // 落後時，P0 比預期大，之後每天的目標會自動變多
+  const target = Math.ceil(P0 / D);
+  return {
+    state: "active", D, P, percent, target, todayRead,
+    // 以整數（0.1 分鐘為單位）相乘再除以 10，結果與公式完全相同，且沒有浮點數誤差
+    minutes: (target * s.difficulty * Math.round(base * 10)) / 10,
+    priority: (P0 * s.difficulty) / D
+  };
+}
+
+// 把分鐘數轉成好讀的文字，例如 96 分鐘（約 1 小時 36 分）
+// 時間不做四捨五入，顯示的就是計算值。
+// 僅以「0.1 分鐘」為單位轉成整數再還原，避免 0.1+0.2 這類浮點數誤差
+function fmtMinutes(m) {
+  const t = Math.round(m * 10);   // 轉成整數（單位：0.1 分鐘）
+  const r = t / 10;               // 與計算值相同
+  if (r < 60) return r + " 分鐘";
+  const rest = (t % 600) / 10;    // 不足 1 小時的分鐘數
+  return r + " 分鐘（約 " + Math.floor(t / 600) + " 小時" + (rest ? " " + rest + " 分" : "") + "）";
+}
+
+// 重新繪製「今日分配」區塊
+function renderAllocation() {
+  rolloverDay(); // 先確認是否已經跨日
+  const errBox = $("alloc-error");
+  const sumBox = $("alloc-summary");
+  const listBox = $("alloc-list");
+  $("alloc-empty").style.display = subjects.length ? "none" : "block";
+
+  // 驗證基準分鐘：空白、非數字、0 或負數都顯示錯誤，不進行計算
+  const raw = $("baseMin").value.trim();
+  const base = Number(raw);
+  // 最多只能到小數點後一位（例如 2.5 可以，2.55 不行）
+  const tooManyDecimals = Number.isFinite(base) && Math.abs(base * 10 - Math.round(base * 10)) > 1e-9;
+  if (!raw || !Number.isFinite(base) || base <= 0 || tooManyDecimals) {
+    errBox.textContent = tooManyDecimals ? "每頁基準分鐘最多只能到小數點後一位。" : "每頁基準分鐘必須是大於 0 的數字。";
+    errBox.className = "msg error";
+    sumBox.innerHTML = "";
+    listBox.innerHTML = "";
+    return;
+  }
+  errBox.className = "msg";
+  try { localStorage.setItem(BASE_KEY, String(base)); } catch (e) {}
+
+  // 算出每科結果，再依狀態與優先分數排序：
+  // 需要讀的科目（分數高的在前）→ 已完成 → 已到考試日
+  const order = { active: 0, done: 1, exam: 2 };
+  const rows = subjects
+    .map((s) => ({ s, a: calcAllocation(s, base) }))
+    .sort((x, y) => order[x.a.state] - order[y.a.state] || y.a.priority - x.a.priority);
+
+  // 今日總量（只加總需要讀的科目）
+  const active = rows.filter((r) => r.a.state === "active");
+  const totalPages = active.reduce((n, r) => n + r.a.target, 0);
+  // 合計：各科時間（0.1 分鐘為單位的整數）相加後再換算，與各科顯示的數字一致
+  const totalMin = active.reduce((n, r) => n + Math.round(r.a.minutes * 10), 0) / 10;
+  sumBox.innerHTML = active.length
+    ? '<p class="alloc-sum">今天共 ' + totalPages + " 頁，預估 " + fmtMinutes(totalMin) + "</p>"
+    : "";
+
+  let rank = 0;
+  listBox.innerHTML = rows.map(({ s, a }) => {
+    let head, meta;
+    if (a.state === "active") {
+      rank++;
+      head = '<span class="rank">' + rank + '</span>' +
+        '<span class="a-name">' + escapeHtml(s.name) + '</span>' +
+        '<span class="a-big">' + a.target + ' 頁</span>' +
+        '<span class="a-big">' + fmtMinutes(a.minutes) + '</span>';
+      meta = '<span>優先分數 ' + a.priority.toFixed(1) + '</span><span>剩餘 ' + a.P + ' 頁</span><span>剩餘 ' + a.D + ' 天</span>';
+    } else if (a.state === "done") {
+      head = '<span class="a-name">' + escapeHtml(s.name) + '</span><span class="tag">100% 完成</span><span class="a-big">今日目標 0 頁</span>';
+      meta = '<span>剩餘 ' + a.D + ' 天</span>';
+    } else {
+      head = '<span class="a-name">' + escapeHtml(s.name) + '</span><span class="tag done">已到考試日</span>';
+      meta = '<span>不再分配</span>';
+    }
+    return '<div class="a-row"><div class="a-head">' + head + '</div>' +
+      '<div class="a-meta">' + meta + '<span>完成 ' + a.percent + '%</span></div>' +
+      '<div class="bar" role="progressbar" aria-valuenow="' + a.percent + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + a.percent + '%"></i></div>' + recordForm(s, a) + '</div>';
+  }).join("");
+}
+
+/* ===================== 進度記錄 ===================== */
+// 今天的日期字串 YYYY-MM-DD（本地時間）
+function todayStr() {
+  const d = today();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+// 跨日整理：新的一天開始時，把「目前已完成頁數」記為今天的起點
+// 同時補齊舊資料缺少的欄位
+function rolloverDay() {
+  const t = todayStr();
+  let changed = false;
+  subjects.forEach((s) => {
+    if (typeof s.donePages !== "number") { s.donePages = 0; changed = true; }
+    if (s.logDate !== t) { s.todayStart = s.donePages; s.logDate = t; changed = true; }
+  });
+  if (changed) saveSubjects();
+}
+
+// 每個科目下方的「今日已讀」輸入列（已到考試日的科目不顯示）
+function recordForm(s, a) {
+  if (a.state === "exam") return "";
+  const met = a.state === "active" && a.todayRead >= a.target ? ' <span class="tag">今日目標達成</span>' : "";
+  return '<div class="rec"><label for="read-' + s.id + '">今日已讀</label>' +
+    '<input id="read-' + s.id + '" data-rec-input="' + s.id + '" type="number" inputmode="numeric" min="0" step="1" value="' + a.todayRead + '"> 頁' +
+    '<button type="button" class="btn-rec" data-rec="' + s.id + '">記錄</button>' + met + '</div>';
+}
+
+// 顯示進度記錄的提示訊息
+function showRec(text, type) {
+  const box = $("rec-msg");
+  box.textContent = text;
+  box.className = "msg " + type;
+}
+
+// 記錄某科今天實際讀的頁數（輸入的是「今天累計」，會覆蓋今天先前的紀錄）
+function recordProgress(id) {
+  const s = subjects.find((x) => x.id === id);
+  const input = document.querySelector('[data-rec-input="' + id + '"]');
+  if (!s || !input) return;
+
+  // 驗證：空白、非數字、負數、小數都顯示錯誤，不更新
+  const raw = input.value.trim();
+  if (!raw) return showRec("請輸入今天讀了幾頁。", "error");
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return showRec("頁數必須是數字。", "error");
+  if (n < 0) return showRec("頁數不能是負數。", "error");
+  if (!Number.isInteger(n)) return showRec("頁數必須是整數。", "error");
+
+  // 不能超過總頁數
+  const maxToday = s.totalPages - s.todayStart;
+  if (n > maxToday) return showRec("「" + s.name + "」今天最多只能記錄 " + maxToday + " 頁（總頁數 " + s.totalPages + "，今天之前已完成 " + s.todayStart + "）。", "error");
+
+  s.donePages = s.todayStart + n;
+  saveSubjects();
+  render();
+
+  // 用更新後的資料組出回饋訊息
+  const a = calcAllocation(s, 1);
+  let text = "已記錄「" + s.name + "」今天讀了 " + n + " 頁，完成 " + a.percent + "%。";
+  if (a.state === "done") text += "全部讀完了！";
+  else if (a.todayRead < a.target) text += "離今日目標還差 " + (a.target - a.todayRead) + " 頁，沒讀完的會自動分攤到之後每天。";
+  showRec(text, "ok");
+}
+
+/* ===================== 事件綁定與啟動 ===================== */
+// 按下「記錄」按鈕（事件委派）
+$("alloc-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-rec]");
+  if (btn) recordProgress(btn.dataset.rec);
+});
+// 在頁數欄按 Enter 也能記錄
+$("alloc-list").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset && e.target.dataset.recInput) {
+    e.preventDefault();
+    recordProgress(e.target.dataset.recInput);
+  }
+});
+$("btn-add").addEventListener("click", addSubject);
+// 在輸入欄按 Enter 也能新增
+$("subject-form").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); addSubject(); }
+});
+// 清單使用事件委派，處理每個刪除按鈕
+$("subject-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-del]");
+  if (btn) deleteSubject(btn.dataset.del);
+});
+
+// 修改基準分鐘時即時重算
+$("baseMin").addEventListener("input", renderAllocation);
+// 模擬日期變動時，整頁重新計算（科目清單的剩餘天數與今日分配都會更新）
+$("simDate").addEventListener("input", render);
+
+$("baseMin").value = loadBase();
+subjects = loadSubjects();
+render();
+</script>
+</body>
+</html>
